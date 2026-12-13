@@ -4,7 +4,8 @@ sqlalchemy
 python-jose[cryptography]
 python-multipart
 anthropic
-pydantic
 pypdf
+pydantic
 google-auth
-requests 
+requests
+psycopg2-binary
