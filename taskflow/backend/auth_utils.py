@@ -6,7 +6,10 @@ from sqlalchemy.orm import Session
 from database import get_db, User
 import os, random, string
 
-SECRET_KEY = os.getenv("SECRET_KEY", "taskflow-super-secret-key-change-in-production-2024")
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+# Refuse to start without a real secret: a public default would let anyone forge login tokens.
+if not SECRET_KEY or SECRET_KEY == "taskflow-super-secret-key-change-in-production-2024":
+    raise RuntimeError("SECRET_KEY environment variable is not set. Set it to a long random string.")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 
