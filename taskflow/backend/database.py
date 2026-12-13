@@ -3,9 +3,23 @@ from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
 from datetime import datetime
 import enum
+import os
 
-DATABASE_URL = "sqlite:///./taskflow.db"
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+# Production: set DATABASE_URL to a Postgres connection string. Local dev falls back to SQLite.
+DATABASE_URL = os.getenv("DATABASE_URL") or "sqlite:///./taskflow.db"
+# Providers hand out postgres:// or postgresql://; name the psycopg2 driver explicitly
+# so it works regardless of which SQLAlchemy version gets installed.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgres://"):]
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgresql://"):]
+
+_is_sqlite = DATABASE_URL.startswith("sqlite")
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False} if _is_sqlite else {},
+    pool_pre_ping=True,  # drop dead connections (Postgres hosts close idle ones)
+)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -23,6 +37,10 @@ class NotificationType(str, enum.Enum):
     TASK_EDITED = "task_edited"
     CHAT_MESSAGE = "chat_message"
     PROJECT_UPDATED = "project_updated"
+
+def _enum(e):
+    # Store plain lowercase values ("todo") in a VARCHAR on every database.
+    return Enum(e, native_enum=False, values_callable=lambda x: [m.value for m in x])
 
 class User(Base):
     __tablename__ = "users"
@@ -72,8 +90,8 @@ class Task(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, nullable=False)
     description = Column(Text)
-    status = Column(Enum(StatusEnum), default=StatusEnum.TODO)
-    priority = Column(Enum(PriorityEnum), default=PriorityEnum.MEDIUM)
+    status = Column(_enum(StatusEnum), default=StatusEnum.TODO)
+    priority = Column(_enum(PriorityEnum), default=PriorityEnum.MEDIUM)
     due_date = Column(DateTime, nullable=True)
     project_id = Column(Integer, ForeignKey("projects.id"))
     ai_generated = Column(Boolean, default=False)
@@ -111,7 +129,7 @@ class Notification(Base):
     __tablename__ = "notifications"
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
-    type = Column(Enum(NotificationType), nullable=False)
+    type = Column(_enum(NotificationType), nullable=False)
     message = Column(String, nullable=False)
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
     is_read = Column(Boolean, default=False)
