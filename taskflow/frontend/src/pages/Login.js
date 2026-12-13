@@ -5,7 +5,7 @@ import {authAPI} from '../utils/api';
 import toast from 'react-hot-toast';
 import logo from '../logo.png';
 
-const GOOGLE_CLIENT_ID='202446971155-7o06rcpl8bbo48p0ssen9lmjjrrgb9i4.apps.googleusercontent.com';
+const GOOGLE_CLIENT_ID=process.env.REACT_APP_GOOGLE_CLIENT_ID||'202446971155-7o06rcpl8bbo48p0ssen9lmjjrrgb9i4.apps.googleusercontent.com';
 
 export default function Login(){
   const [busy,setBusy]=useState(false);
@@ -14,48 +14,43 @@ export default function Login(){
 
   useEffect(()=>{
     const hash=window.location.hash;
-    if(hash.includes('id_token')){
-      setBusy(true);
-      const params=new URLSearchParams(hash.substring(1));
-      const idToken=params.get('id_token');
-      if(idToken){
-        try{
-          const payload=JSON.parse(atob(idToken.split('.')[1]));
-          window.history.replaceState(null,'',window.location.pathname);
-          authAPI.google({
-            email:payload.email,
-            full_name:payload.name,
-            google_id:payload.sub,
-            picture:payload.picture,
-          }).then(res=>{
-            setSession(res.data.access_token,res.data.user);
-            toast.success('Welcome, '+payload.name+'!');
-            nav('/');
-          }).catch(()=>{
-            toast.error('Could not sign in. Is the backend running?');
-            setBusy(false);
-          });
-        }catch{
-          toast.error('Sign-in failed, please try again');
-          setBusy(false);
-        }
-      }
+    if(!hash.includes('id_token'))return;
+    setBusy(true);
+    const idToken=new URLSearchParams(hash.substring(1)).get('id_token');
+    const nonce=sessionStorage.getItem('g_nonce')||'';
+    sessionStorage.removeItem('g_nonce');
+    window.history.replaceState(null,'',window.location.pathname);
+    if(!idToken||!nonce){
+      toast.error('Sign-in failed, please try again');
+      setBusy(false);
+      return;
     }
+    // The backend verifies the token with Google; we send nothing else.
+    authAPI.google({id_token:idToken,nonce}).then(res=>{
+      setSession(res.data.access_token,res.data.user);
+      toast.success('Welcome, '+(res.data.user.full_name||'')+'!');
+      nav('/');
+    }).catch(err=>{
+      toast.error(err.response?.data?.detail||'Could not sign in. Please try again.');
+      setBusy(false);
+    });
   },[]);
 
   const googleLogin=()=>{
     const redirectUri=window.location.origin+'/login';
+    const arr=new Uint8Array(16);crypto.getRandomValues(arr);
+    const nonce=Array.from(arr,b=>b.toString(16).padStart(2,'0')).join('');
+    sessionStorage.setItem('g_nonce',nonce);
     const params=new URLSearchParams({
       client_id:GOOGLE_CLIENT_ID,
       redirect_uri:redirectUri,
       response_type:'id_token',
       scope:'openid email profile',
-      nonce:Math.random().toString(36).substring(2),
+      nonce,
       prompt:'select_account',
     });
     window.location.href=`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   };
-
   if(busy) return(
     <div style={S.page}>
       <div style={{textAlign:'center',position:'relative',zIndex:1}}>
